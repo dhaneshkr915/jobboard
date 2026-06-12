@@ -1,0 +1,677 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Job Board</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* Custom scrollbar and smooth transitions */
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        .fade-in { animation: fadeIn 0.2s ease-in-out; }
+        @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+    </style>
+</head>
+<body class="bg-gray-50 text-gray-800 min-h-screen flex flex-col">
+
+    <div id="root" class="flex flex-col min-h-screen"></div>
+
+    <script>
+    
+        // 1. INITIAL SEED DATA (Simulating Database)
+        
+        const initialJobs = [
+            { id: 1, title: "Frontend Developer", company: "TechCorp", location: "Remote", type: "Full-Time", salary: "$80k - $100k", description: "We are looking for a React specialist to join our dynamic team and build cutting-edge user interfaces.", employerId: "emp1", applicants: [] },
+            { id: 2, title: "Backend Engineer", company: "DataFlow", location: "New York, NY", type: "Full-Time", salary: "$110k - $130k", description: "Node.js and PostgreSQL expert needed to design robust database architectures and high-performance microservices.", employerId: "emp2", applicants: [] },
+            { id: 3, title: "UI/UX Designer", company: "CreativeStudio", location: "Remote", type: "Part-Time", salary: "$50k - $70k", description: "Shape the future of our product ecosystems. Strong Figma, prototyping, and layout systems expertise required.", employerId: "emp1", applicants: [] }
+        ];
+
+        // 2. CENTRALIZED GLOBAL STATE (React-Like)
+        
+        let state = {
+            currentPage: 'home', // 'home' | 'listings' | 'detail' | 'employer-dash' | 'candidate-dash' | 'apply' | 'login'
+            currentUser: JSON.parse(localStorage.getItem('jobboard_user')) || null, // null or { id, name, role: 'employer'|'candidate', email }
+            jobs: JSON.parse(localStorage.getItem('jobboard_jobs')) || initialJobs,
+            selectedJobId: null,
+            searchQuery: '',
+            filterType: 'All',
+            notifications: []
+        };
+
+        // State Syncer & Dynamic UI Updater
+        function setState(newState) {
+            state = { ...state, ...newState };
+            localStorage.setItem('jobboard_jobs', JSON.stringify(state.jobs));
+            localStorage.setItem('jobboard_user', JSON.stringify(state.currentUser));
+            render();
+        }
+
+        // Helper: Push Global Banner Notification
+        function addNotification(message, type = 'success') {
+            const id = Date.now();
+            state.notifications.push({ id, message, type });
+            render();
+            setTimeout(() => {
+                state.notifications = state.notifications.filter(n => n.id !== id);
+                render();
+            }, 4000);
+        }
+
+        // 3. REUSABLE UI COMPONENTS
+        
+        function Navbar() {
+            const user = state.currentUser;
+            return `
+                <nav class="bg-blue-600 text-white shadow-md">
+                    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex justify-between h-16 items-center">
+                        <div class="flex items-center space-x-2 cursor-pointer" onclick="setState({ currentPage: 'home' })">
+                            <span class="text-2xl font-bold tracking-tight">Job<span class="text-blue-200">Board</span></span>
+                        </div>
+                        <div class="hidden md:flex space-x-6 items-center">
+                            <button onclick="setState({ currentPage: 'home' })" class="hover:text-blue-200 transition ${state.currentPage === 'home' ? 'font-bold underline underline-offset-4' : ''}">Home</button>
+                            <button onclick="setState({ currentPage: 'listings' })" class="hover:text-blue-200 transition ${state.currentPage === 'listings' ? 'font-bold underline underline-offset-4' : ''}">Find Jobs</button>
+                            ${user ? `
+                                ${user.role === 'employer' 
+                                    ? `<button onclick="setState({ currentPage: 'employer-dash' })" class="hover:text-blue-200 transition ${state.currentPage === 'employer-dash' ? 'font-bold underline underline-offset-4' : ''}">Employer Dash</button>`
+                                    : `<button onclick="setState({ currentPage: 'candidate-dash' })" class="hover:text-blue-200 transition ${state.currentPage === 'candidate-dash' ? 'font-bold underline underline-offset-4' : ''}">My Applications</button>`
+                                }
+                                <div class="flex items-center space-x-3 pl-4 border-l border-blue-500">
+                                    <span class="text-sm bg-blue-700 px-3 py-1 rounded-full font-medium">👋 ${user.name} (${user.role})</span>
+                                    <button onclick="logout()" class="bg-red-500 hover:bg-red-600 px-3 py-1 rounded text-sm font-semibold transition shadow-sm">Logout</button>
+                                </div>
+                            ` : `
+                                <button onclick="setState({ currentPage: 'login' })" class="bg-white text-blue-600 font-semibold px-4 py-2 rounded-lg hover:bg-blue-50 shadow-sm transition">Sign In / Register</button>
+                            `}
+                        </div>
+                        <div class="md:hidden">
+                            <button onclick="toggleMobileMenu()" class="text-white focus:outline-none text-2xl">☰</button>
+                        </div>
+                    </div>
+                    <div id="mobile-menu" class="hidden md:hidden bg-blue-700 px-4 pt-2 pb-4 space-y-2">
+                        <button onclick="setState({ currentPage: 'home' })" class="block w-full text-left py-2">Home</button>
+                        <button onclick="setState({ currentPage: 'listings' })" class="block w-full text-left py-2">Find Jobs</button>
+                        ${user ? `
+                            ${user.role === 'employer' ? `<button onclick="setState({ currentPage: 'employer-dash' })" class="block w-full text-left py-2">Employer Dash</button>` : `<button onclick="setState({ currentPage: 'candidate-dash' })" class="block w-full text-left py-2">My Applications</button>`}
+                            <button onclick="logout()" class="block w-full text-left text-red-300 py-2">Logout (${user.name})</button>
+                        ` : `
+                            <button onclick="setState({ currentPage: 'login' })" class="block w-full text-left py-2 text-yellow-300">Sign In / Register</button>
+                        `}
+                    </div>
+                </nav>
+            `;
+        }
+
+        function Footer() {
+            return `
+                <footer class="bg-gray-800 text-gray-400 py-6 mt-auto border-t border-gray-700">
+                    <div class="max-w-7xl mx-auto px-4 text-center sm:flex sm:justify-between sm:text-left">
+                        <p class="mb-2 sm:mb-0">&copy; 2026 JobBoard Inc. All rights reserved.</p>
+                        <div class="space-x-4">
+                            <a href="#" class="hover:text-white transition">Privacy Policy</a>
+                            <a href="#" class="hover:text-white transition">Terms of Service</a>
+                        </div>
+                    </div>
+                </footer>
+            `;
+        }
+
+        function NotificationBanner() {
+            if (state.notifications.length === 0) return '';
+            return `
+                <div class="fixed top-4 right-4 z-50 space-y-2 max-w-sm w-full">
+                    ${state.notifications.map(n => `
+                        <div class="p-4 rounded-lg shadow-xl text-white font-medium flex justify-between items-center ${n.type === 'danger' ? 'bg-red-500' : 'bg-green-500'} fade-in">
+                            <span>${n.message}</span>
+                            <span class="text-xs opacity-70 ml-2">Email Notified ✓</span>
+                        </div>
+                    `).join('')}
+                </div>
+            `;
+        }
+
+        function JobCard(job) {
+            return `
+                <div class="bg-white p-6 rounded-xl shadow-sm border border-gray-100 hover:shadow-md transition flex flex-col justify-between">
+                    <div>
+                        <div class="flex justify-between items-start mb-2">
+                            <h3 class="text-xl font-bold text-gray-900">${job.title}</h3>
+                            <span class="px-2.5 py-1 rounded-full text-xs font-semibold ${job.type === 'Full-Time' ? 'bg-green-100 text-green-800' : 'bg-yellow-100 text-yellow-800'}">${job.type}</span>
+                        </div>
+                        <p class="text-blue-600 font-semibold mb-3">${job.company}</p>
+                        <div class="flex flex-wrap gap-4 text-sm text-gray-500 mb-4">
+                            <span class="flex items-center gap-1">📍 ${job.location}</span>
+                            <span class="flex items-center gap-1">💵 ${job.salary}</span>
+                        </div>
+                        <p class="text-gray-600 text-sm line-clamp-3 mb-4">${job.description}</p>
+                    </div>
+                    <button onclick="viewJobDetail(${job.id})" class="w-full bg-gray-100 hover:bg-blue-600 hover:text-white font-medium text-blue-600 py-2.5 rounded-lg transition text-center text-sm">
+                        View Details
+                    </button>
+                </div>
+            `;
+        }
+
+    
+        // 4. CORE PAGE ROUTERS & RENDER VIEWS
+        
+        function HomePage() {
+            // Pick the first 3 jobs as featured entries
+            const featuredJobs = state.jobs.slice(0, 3);
+            return `
+                <div class="fade-in">
+                    <div class="bg-gradient-to-r from-blue-600 to-indigo-700 text-white py-16 px-4 text-center">
+                        <div class="max-w-4xl mx-auto">
+                            <h1 class="text-4xl md:text-5xl font-extrabold mb-4 tracking-tight">Find Your Next Dream Job Career</h1>
+                            <p class="text-lg md:text-xl text-blue-100 mb-8 max-w-2xl mx-auto">Discover thousands of verified career opportunities offered by high-growth startups and multinational tech enterprises.</p>
+                            
+                            <form onsubmit="handleHomeSearch(event)" class="bg-white p-2 rounded-xl shadow-lg flex flex-col md:flex-row gap-2 max-w-2xl mx-auto">
+                                <input id="homeSearchInput" type="text" placeholder="Job titles, tech stack, or companies..." class="w-full px-4 py-3 rounded-lg text-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                                <button type="submit" class="bg-blue-600 hover:bg-blue-700 text-white font-bold px-6 py-3 rounded-lg transition whitespace-nowrap">Search Jobs</button>
+                            </form>
+                        </div>
+                    </div>
+
+                    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
+                        <div class="flex justify-between items-center mb-8">
+                            <div>
+                                <h2 class="text-2xl font-bold text-gray-900">Featured Opportunities</h2>
+                                <p class="text-gray-500 text-sm">Handpicked top listings updated today.</p>
+                            </div>
+                            <button onclick="setState({ currentPage: 'listings' })" class="text-blue-600 hover:text-blue-800 font-semibold flex items-center gap-1 transition">View All Jobs &rarr;</button>
+                        </div>
+                        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                            ${featuredJobs.map(job => JobCard(job)).join('')}
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+        function JobListingsPage() {
+            // Apply Reactive Global Filters and Engine Search
+            const filteredJobs = state.jobs.filter(job => {
+                const matchesSearch = job.title.toLowerCase().includes(state.searchQuery.toLowerCase()) || 
+                                      job.company.toLowerCase().includes(state.searchQuery.toLowerCase()) ||
+                                      job.description.toLowerCase().includes(state.searchQuery.toLowerCase());
+                const matchesType = state.filterType === 'All' || job.type === state.filterType;
+                return matchesSearch && matchesType;
+            });
+
+            return `
+                <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 flex-grow fade-in">
+                    <h1 class="text-3xl font-extrabold text-gray-900 mb-6">Explore Available Openings</h1>
+                    
+                    <div class="bg-white p-4 rounded-xl shadow-sm border border-gray-100 flex flex-col md:flex-row gap-4 mb-8">
+                        <div class="flex-grow">
+                            <label class="block text-xs font-semibold text-gray-500 uppercase mb-1">Search Keywords</label>
+                            <input type="text" id="listingSearch" value="${state.searchQuery}" oninput="executeLiveSearch(this.value)" placeholder="Search jobs, tech, key phrases..." class="w-full border border-gray-200 px-3 py-2 rounded-lg focus:outline-none focus:border-blue-500">
+                        </div>
+                        <div class="w-full md:w-48">
+                            <label class="block text-xs font-semibold text-gray-500 uppercase mb-1">Job Type Filter</label>
+                            <select onchange="executeFilterType(this.value)" class="w-full border border-gray-200 px-3 py-2 rounded-lg focus:outline-none focus:border-blue-500 bg-white">
+                                <option value="All" ${state.filterType === 'All' ? 'selected' : ''}>All Types</option>
+                                <option value="Full-Time" ${state.filterType === 'Full-Time' ? 'selected' : ''}>Full-Time</option>
+                                <option value="Part-Time" ${state.filterType === 'Part-Time' ? 'selected' : ''}>Part-Time</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <p class="text-sm text-gray-500 mb-4 font-medium">Found ${filteredJobs.length} matches</p>
+
+                    ${filteredJobs.length === 0 ? `
+                        <div class="text-center py-12 bg-white rounded-xl border border-gray-100 shadow-sm">
+                            <p class="text-gray-400 text-lg mb-2">No listings match your search options.</p>
+                            <button onclick="setState({ searchQuery: '', filterType: 'All' })" class="text-blue-600 font-semibold hover:underline">Clear all active filters</button>
+                        </div>
+                    ` : `
+                        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                            ${filteredJobs.map(job => JobCard(job)).join('')}
+                        </div>
+                    `}
+                </div>
+            `;
+        }
+
+        function JobDetailPage() {
+            const job = state.jobs.find(j => j.id === state.selectedJobId);
+            if (!job) return `<div class="p-8 text-center text-red-500">Error: Job Posting Not Found.</div>`;
+
+            // Check if current candidate already submitted an application
+            const hasApplied = state.currentUser && job.applicants.some(a => a.email === state.currentUser.email);
+
+            return `
+                <div class="max-w-4xl mx-auto px-4 py-8 flex-grow w-full fade-in">
+                    <button onclick="setState({ currentPage: 'listings' })" class="text-blue-600 font-medium hover:underline mb-6 flex items-center gap-1">&larr; Back to Listings</button>
+                    
+                    <div class="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
+                        <div class="bg-gradient-to-r from-blue-500 to-blue-600 p-6 md:p-8 text-white">
+                            <div class="flex justify-between items-start flex-wrap gap-2">
+                                <div>
+                                    <h1 class="text-3xl font-extrabold mb-1">${job.title}</h1>
+                                    <p class="text-blue-100 text-lg font-medium">${job.company}</p>
+                                </div>
+                                <span class="px-3 py-1 bg-white/20 rounded-full text-sm font-semibold">${job.type}</span>
+                            </div>
+                        </div>
+
+                        <div class="p-6 md:p-8">
+                            <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 bg-gray-50 p-4 rounded-xl mb-6 text-sm">
+                                <div><span class="text-gray-400 block">📍 Location</span><strong>${job.location}</strong></div>
+                                <div><span class="text-gray-400 block">💵 Offered Compensation</span><strong>${job.salary}</strong></div>
+                                <div><span class="text-gray-400 block">👥 Total Submissions</span><strong>${job.applicants.length} Applicant(s)</strong></div>
+                            </div>
+
+                            <h2 class="text-xl font-bold text-gray-900 mb-3">Job Overview Description</h2>
+                            <p class="text-gray-700 leading-relaxed mb-8 whitespace-pre-line">${job.description}</p>
+
+                            <div class="border-t border-gray-100 pt-6 flex justify-end">
+                                ${hasApplied ? `
+                                    <button disabled class="bg-gray-200 text-gray-500 font-bold px-6 py-3 rounded-xl cursor-not-allowed w-full sm:w-auto">Application Already Submitted ✓</button>
+                                ` : `
+                                    <button onclick="routeToApply(${job.id})" class="bg-blue-600 hover:bg-blue-700 text-white font-bold px-8 py-3 rounded-xl shadow-md transition w-full sm:w-auto text-center">
+                                        Apply for this Position
+                                    </button>
+                                `}
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+        function ApplyPage() {
+            const job = state.jobs.find(j => j.id === state.selectedJobId);
+            if (!job) return `<div class="p-8 text-center text-red-500">Error. Job execution reference point invalid.</div>`;
+
+            // Auto-fill form values if candidate is signed in
+            const defaultName = state.currentUser ? state.currentUser.name : '';
+            const defaultEmail = state.currentUser ? state.currentUser.email : '';
+
+            return `
+                <div class="max-w-2xl mx-auto px-4 py-8 flex-grow w-full fade-in">
+                    <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-6 md:p-8">
+                        <h1 class="text-2xl font-bold text-gray-900 mb-1">Submit Your Application</h1>
+                        <p class="text-gray-500 text-sm mb-6">Position: <span class="font-semibold text-blue-600">${job.title}</span> at ${job.company}</p>
+
+                        <form onsubmit="handleApplySubmit(event)" class="space-y-4">
+                            <div>
+                                <label class="block text-sm font-semibold text-gray-700 mb-1">Full Legal Name</label>
+                                <input type="text" id="applyName" required value="${defaultName}" class="w-full border border-gray-200 px-3 py-2 rounded-lg focus:outline-none focus:border-blue-500">
+                            </div>
+                            <div>
+                                <label class="block text-sm font-semibold text-gray-700 mb-1">Email Address</label>
+                                <input type="email" id="applyEmail" required value="${defaultEmail}" class="w-full border border-gray-200 px-3 py-2 rounded-lg focus:outline-none focus:border-blue-500">
+                            </div>
+                            <div>
+                                <label class="block text-sm font-semibold text-gray-700 mb-1">Cover Letter / Professional Bio</label>
+                                <textarea id="applyBio" required rows="4" placeholder="Briefly introduce yourself..." class="w-full border border-gray-200 px-3 py-2 rounded-lg focus:outline-none focus:border-blue-500"></textarea>
+                            </div>
+                            <div>
+                                <label class="block text-sm font-semibold text-gray-700 mb-1">Attach Resume File (.pdf, .docx)</label>
+                                <input type="file" id="applyResume" required class="w-full border border-gray-200 px-2 py-1.5 rounded-lg text-sm bg-gray-50 text-gray-500 file:mr-4 file:py-1 file:px-3 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100">
+                            </div>
+                            <div class="flex gap-3 pt-4">
+                                <button type="button" onclick="setState({ currentPage: 'detail' })" class="w-1/2 bg-gray-100 hover:bg-gray-200 text-gray-700 font-semibold py-2.5 rounded-lg transition text-center">Cancel</button>
+                                <button type="submit" class="w-1/2 bg-blue-600 hover:bg-blue-700 text-white font-semibold py-2.5 rounded-lg transition shadow-sm">Submit Application</button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            `;
+        }
+
+        function EmployerDashboard() {
+            if (!state.currentUser || state.currentUser.role !== 'employer') {
+                return `<div class="p-8 text-center text-red-500 font-bold">Unauthorized. Access Restricted to Employers.</div>`;
+            }
+
+            // Filter down jobs authored exclusively by this logged-in employer
+            const myJobs = state.jobs.filter(j => j.employerId === state.currentUser.id);
+
+            return `
+                <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 flex-grow w-full fade-in">
+                    <div class="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-8">
+                        <div>
+                            <h1 class="text-3xl font-extrabold text-gray-900">Employer Workspace Dashboard</h1>
+                            <p class="text-gray-500 text-sm">Post structural openings and review real-time applicant data pipelines.</p>
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
+                        <div class="bg-white p-6 rounded-xl shadow-sm border border-gray-100 h-fit">
+                            <h2 class="text-lg font-bold text-gray-900 mb-4 flex items-center gap-2">✨ Post a New Opportunity</h2>
+                            <form onsubmit="handlePostJob(event)" class="space-y-4">
+                                <div>
+                                    <label class="block text-xs font-bold text-gray-600 uppercase mb-1">Job Opening Title</label>
+                                    <input type="text" id="postTitle" required placeholder="e.g. Senior Node Architect" class="w-full border border-gray-200 px-3 py-2 rounded-lg focus:outline-none focus:border-blue-500 text-sm">
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-bold text-gray-600 uppercase mb-1">Company Entity Brand</label>
+                                    <input type="text" id="postCompany" required placeholder="e.g. Acme Corp" class="w-full border border-gray-200 px-3 py-2 rounded-lg focus:outline-none focus:border-blue-500 text-sm">
+                                </div>
+                                <div class="grid grid-cols-2 gap-2">
+                                    <div>
+                                        <label class="block text-xs font-bold text-gray-600 uppercase mb-1">Job Type Matrix</label>
+                                        <select id="postType" class="w-full border border-gray-200 px-2 py-2 rounded-lg text-sm bg-white focus:outline-none">
+                                            <option value="Full-Time">Full-Time</option>
+                                            <option value="Part-Time">Part-Time</option>
+                                        </select>
+                                    </div>
+                                    <div>
+                                        <label class="block text-xs font-bold text-gray-600 uppercase mb-1">Compensation Range</label>
+                                        <input type="text" id="postSalary" required placeholder="e.g. $90k - $120k" class="w-full border border-gray-200 px-3 py-2 rounded-lg focus:outline-none focus:border-blue-500 text-sm">
+                                    </div>
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-bold text-gray-600 uppercase mb-1">Physical/Remote Location</label>
+                                    <input type="text" id="postLocation" required placeholder="e.g. Remote / London" class="w-full border border-gray-200 px-3 py-2 rounded-lg focus:outline-none focus:border-blue-500 text-sm">
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-bold text-gray-600 uppercase mb-1">Requirements Description</label>
+                                    <textarea id="postDescription" required rows="4" placeholder="Outline clear day-to-day requirements..." class="w-full border border-gray-200 px-3 py-2 rounded-lg focus:outline-none focus:border-blue-500 text-sm"></textarea>
+                                </div>
+                                <button type="submit" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-2.5 rounded-lg text-sm shadow-sm transition">Publish Job Listing</button>
+                            </form>
+                        </div>
+
+                        <div class="lg:col-span-2 space-y-6">
+                            <h2 class="text-xl font-bold text-gray-900">Your Active Job Listings (${myJobs.length})</h2>
+                            
+                            ${myJobs.length === 0 ? `
+                                <div class="bg-white p-8 rounded-xl text-center border border-gray-100 text-gray-400">
+                                    You have not published any job opportunities yet. Use the creation panel to begin.
+                                </div>
+                            ` : myJobs.map(job => `
+                                <div class="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
+                                    <div class="bg-gray-50 px-6 py-4 border-b border-gray-100 flex justify-between items-center flex-wrap gap-2">
+                                        <div>
+                                            <h3 class="font-bold text-gray-900 text-lg">${job.title}</h3>
+                                            <span class="text-xs text-gray-500">Compensation: ${job.salary} | ${job.location}</span>
+                                        </div>
+                                        <span class="bg-blue-50 text-blue-700 text-xs font-bold px-3 py-1 rounded-full">${job.applicants.length} Applied</span>
+                                    </div>
+                                    <div class="p-6">
+                                        <h4 class="text-xs font-bold text-gray-400 uppercase tracking-wider mb-3">Applicant Flow Queue</h4>
+                                        ${job.applicants.length === 0 ? `
+                                            <p class="text-sm text-gray-400 italic">No candidates have applied for this position yet.</p>
+                                        ` : `
+                                            <div class="divide-y divide-gray-100">
+                                                ${job.applicants.map(app => `
+                                                    <div class="py-3 first:pt-0 last:pb-0">
+                                                        <div class="flex justify-between items-start flex-wrap gap-1 mb-1">
+                                                            <h5 class="font-semibold text-gray-900 text-sm">${app.name} <span class="text-xs text-gray-400 font-normal">(${app.email})</span></h5>
+                                                            <span class="text-xs text-green-600 font-semibold bg-green-50 px-2 py-0.5 rounded">📄 Resume Uploaded</span>
+                                                        </div>
+                                                        <p class="text-xs text-gray-600 bg-gray-50 p-2.5 rounded-lg border border-gray-100">${app.bio}</p>
+                                                    </div>
+                                                `).join('')}
+                                            </div>
+                                        `}
+                                    </div>
+                                </div>
+                            `).join('')}
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+        function CandidateDashboard() {
+            if (!state.currentUser || state.currentUser.role !== 'candidate') {
+                return `<div class="p-8 text-center text-red-500 font-bold">Unauthorized. Access Restricted to Registered Candidates.</div>`;
+            }
+
+            // Gather structural map tracking jobs where candidate email is registered
+            const appliedJobs = state.jobs.filter(job => 
+                job.applicants.some(applicant => applicant.email === state.currentUser.email)
+            );
+
+            return `
+                <div class="max-w-5xl mx-auto px-4 py-8 flex-grow w-full fade-in">
+                    <div class="mb-8">
+                        <h1 class="text-3xl font-extrabold text-gray-900">Your Candidate Profile Dashboard</h1>
+                        <p class="text-gray-500 text-sm">Monitor application review statuses across your submitted positions.</p>
+                    </div>
+
+                    <div class="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
+                        <div class="px-6 py-4 bg-gray-50 border-b border-gray-100">
+                            <h2 class="font-bold text-gray-900">Submitted Applications History (${appliedJobs.length})</h2>
+                        </div>
+                        
+                        ${appliedJobs.length === 0 ? `
+                            <div class="p-8 text-center text-gray-400">
+                                <p class="mb-4">You have not submitted applications to any listings yet.</p>
+                                <button onclick="setState({ currentPage: 'listings' })" class="bg-blue-600 text-white font-semibold px-4 py-2 rounded-lg hover:bg-blue-700 transition shadow-sm text-sm">Browse Active Openings</button>
+                            </div>
+                        ` : `
+                            <div class="divide-y divide-gray-100">
+                                ${appliedJobs.map(job => {
+                                    const details = job.applicants.find(a => a.email === state.currentUser.email);
+                                    return `
+                                        <div class="p-6 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 hover:bg-gray-50/50 transition">
+                                            <div>
+                                                <h3 class="font-bold text-gray-900 text-lg">${job.title}</h3>
+                                                <p class="text-blue-600 text-sm font-semibold mb-2">${job.company}</p>
+                                                <div class="flex gap-4 text-xs text-gray-400">
+                                                    <span>📍 ${job.location}</span>
+                                                    <span>💵 ${job.salary}</span>
+                                                </div>
+                                            </div>
+                                            <div class="text-right w-full sm:w-auto">
+                                                <span class="inline-block text-xs font-bold text-blue-700 bg-blue-50 px-3 py-1 rounded-full mb-2">Pending Corporate Review</span>
+                                                <p class="text-xs text-gray-400">Submitted dynamically via system pipeline</p>
+                                            </div>
+                                        </div>
+                                    `;
+                                }).join('')}
+                            </div>
+                        `}
+                    </div>
+                </div>
+            `;
+        }
+
+        function LoginPage() {
+            return `
+                <div class="max-w-md mx-auto my-auto px-4 py-8 w-full fade-in">
+                    <div class="bg-white p-6 md:p-8 rounded-xl shadow-md border border-gray-100">
+                        <h1 class="text-2xl font-bold text-center text-gray-900 mb-2">Welcome to JobBoard</h1>
+                        <p class="text-center text-gray-400 text-sm mb-6">Create a simulated environment session profiles below.</p>
+
+                        <form onsubmit="handleAuthSubmit(event)" class="space-y-4">
+                            <div>
+                                <label class="block text-sm font-semibold text-gray-700 mb-1">Full Name</label>
+                                <input type="text" id="authName" required placeholder="Jane Doe" class="w-full border border-gray-200 px-3 py-2 rounded-lg focus:outline-none focus:border-blue-500 text-sm">
+                            </div>
+                            <div>
+                                <label class="block text-sm font-semibold text-gray-700 mb-1">Email Address</label>
+                                <input type="email" id="authEmail" required placeholder="jane@example.com" class="w-full border border-gray-200 px-3 py-2 rounded-lg focus:outline-none focus:border-blue-500 text-sm">
+                            </div>
+                            <div>
+                                <label class="block text-sm font-semibold text-gray-700 mb-1">Select Account Type Role</label>
+                                <div class="grid grid-cols-2 gap-2 mt-1">
+                                    <label class="border border-gray-200 p-3 rounded-lg flex items-center justify-center gap-2 cursor-pointer hover:bg-gray-50 focus-within:ring-2 focus-within:ring-blue-500">
+                                        <input type="radio" name="authRole" value="candidate" checked class="text-blue-600 focus:ring-blue-500">
+                                        <span class="text-sm font-medium text-gray-700">Candidate</span>
+                                    </label>
+                                    <label class="border border-gray-200 p-3 rounded-lg flex items-center justify-center gap-2 cursor-pointer hover:bg-gray-50 focus-within:ring-2 focus-within:ring-blue-500">
+                                        <input type="radio" name="authRole" value="employer" class="text-blue-600 focus:ring-blue-500">
+                                        <span class="text-sm font-medium text-gray-700">Employer</span>
+                                    </label>
+                                </div>
+                            </div>
+                            <div class="pt-2">
+                                <button type="submit" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-2.5 rounded-lg text-sm shadow-sm transition">
+                                    Sign In & Initialize Workspace
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            `;
+        }
+
+
+        // 5. EVENT CONTROLLERS & DATA MUTATORS
+    
+        function handleHomeSearch(event) {
+            event.preventDefault();
+            const query = document.getElementById('homeSearchInput').value;
+            setState({ searchQuery: query, currentPage: 'listings' });
+        }
+
+        function executeLiveSearch(value) {
+            // Live keystroke updates matching reactive components architecture
+            state.searchQuery = value;
+            localStorage.setItem('jobboard_jobs', JSON.stringify(state.jobs));
+            // Standard render invocation avoids wiping keystroke highlights refocus targets
+            document.getElementById('root').innerHTML = `
+                ${Navbar()}
+                ${JobListingsPage()}
+                ${Footer()}
+                ${NotificationBanner()}
+            `;
+        }
+
+        function executeFilterType(value) {
+            setState({ filterType: value });
+        }
+
+        function viewJobDetail(id) {
+            setState({ selectedJobId: id, currentPage: 'detail' });
+        }
+
+        function routeToApply(id) {
+            setState({ selectedJobId: id, currentPage: 'apply' });
+        }
+
+        function handleApplySubmit(event) {
+            event.preventDefault();
+            const name = document.getElementById('applyName').value;
+            const email = document.getElementById('applyEmail').value;
+            const bio = document.getElementById('applyBio').value;
+
+            // Update core structured data store matrix array pointer matching object tracking
+            const updatedJobs = state.jobs.map(job => {
+                if (job.id === state.selectedJobId) {
+                    return {
+                        ...job,
+                        applicants: [...job.applicants, { name, email, bio }]
+                    };
+                }
+                return job;
+            });
+
+            addNotification("Application pipeline completed successfully!");
+            setState({
+                jobs: updatedJobs,
+                currentPage: state.currentUser && state.currentUser.role === 'candidate' ? 'candidate-dash' : 'listings'
+            });
+        }
+
+        function handlePostJob(event) {
+            event.preventDefault();
+            const title = document.getElementById('postTitle').value;
+            const company = document.getElementById('postCompany').value;
+            const type = document.getElementById('postType').value;
+            const salary = document.getElementById('postSalary').value;
+            const location = document.getElementById('postLocation').value;
+            const description = document.getElementById('postDescription').value;
+
+            const newJob = {
+                id: Date.now(),
+                title,
+                company,
+                type,
+                salary,
+                location,
+                description,
+                employerId: state.currentUser.id,
+                applicants: []
+            };
+
+            addNotification("New job opportunity successfully published live.");
+            setState({
+                jobs: [newJob, ...state.jobs],
+                currentPage: 'employer-dash'
+            });
+        }
+
+        function handleAuthSubmit(event) {
+            event.preventDefault();
+            const name = document.getElementById('authName').value;
+            const email = document.getElementById('authEmail').value;
+            const role = document.querySelector('input[name="authRole"]:checked').value;
+
+            const user = { id: 'usr_' + Date.now(), name, email, role };
+            
+            addNotification(`Successfully logged in as ${name}`);
+            setState({
+                currentUser: user,
+                currentPage: role === 'employer' ? 'employer-dash' : 'home'
+            });
+        }
+
+        function logout() {
+            addNotification("Logged out of session profile.");
+            setState({ currentUser: null, currentPage: 'home' });
+        }
+
+        function toggleMobileMenu() {
+            const menu = document.getElementById('mobile-menu');
+            if (menu) menu.classList.toggle('hidden');
+        }
+
+        // 6. TOP-LEVEL ORCHESTRATION ARCHITECTURE (The Render Loop)
+    
+        function render() {
+            const root = document.getElementById('root');
+            let pageContent = '';
+
+            // Layout View Switch Engine Routing Block
+            switch (state.currentPage) {
+                case 'home':
+                    pageContent = HomePage();
+                    break;
+                case 'listings':
+                    pageContent = AppWrapContainer(JobListingsPage());
+                    break;
+                case 'detail':
+                    pageContent = AppWrapContainer(JobDetailPage());
+                    break;
+                case 'apply':
+                    pageContent = AppWrapContainer(ApplyPage());
+                    break;
+                case 'employer-dash':
+                    pageContent = AppWrapContainer(EmployerDashboard());
+                    break;
+                case 'candidate-dash':
+                    pageContent = AppWrapContainer(CandidateDashboard());
+                    break;
+                case 'login':
+                    pageContent = AppWrapContainer(LoginPage());
+                    break;
+                default:
+                    pageContent = `<div class="p-8 text-center text-red-500 font-bold">404: System Navigation Context Corrupted.</div>`;
+            }
+
+            root.innerHTML = `
+                ${Navbar()}
+                ${pageContent}
+                ${Footer()}
+                ${NotificationBanner()}
+            `;
+        }
+
+        // Helper alignment system element grid container bounds injector
+        function AppWrapContainer(htmlString) {
+            return `<div class="flex-grow flex flex-col bg-gray-50">${htmlString}</div>`;
+        }
+
+        // Structural initialization hook
+        window.addEventListener('DOMContentLoaded', () => {
+            render();
+        });
+    </script>
+</body>
+</html>
